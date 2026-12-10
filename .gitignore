@@ -1,2 +1,4 @@
 supabase/
 .env*
+.neon
+node_modules/
