@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network test: which services can this machine reach?</title>
+<style>
+  body { font: 15px/1.5 system-ui, "Segoe UI", sans-serif; margin: 24px; max-width: 980px; color: #1d1d1f; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+  th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; vertical-align: top; font-size: 14px; }
+  th { background: #f3f3f0; }
+  .ok { color: #1a7f37; font-weight: 600; } .maybe { color: #9a6700; font-weight: 600; } .bad { color: #c62828; font-weight: 600; }
+  pre { background: #f3f3f0; padding: 12px; white-space: pre-wrap; font-size: 13px; }
+  button { padding: 8px 16px; font: inherit; cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>Network test</h1>
+<p>Open this page on the machine where the review form fails (e.g. the VDI), wait until every row has a result,
+then take a screenshot or press <b>Copy results</b> and send it.</p>
+<p id="ua"></p>
+<table><thead><tr><th>Service</th><th>What it could be used for</th><th>Result</th><th>Details</th></tr></thead><tbody id="rows"></tbody></table>
+<button id="copy">Copy results</button> <span id="copied"></span>
+<pre id="out">Running…</pre>
+
+<script>
+// "read": CORS request whose response we can actually read -> a real answer, not a proxy block page.
+// "probe": no-cors request -> only shows the network let *something* through (a firewall block page also passes).
+var TESTS = [
+  ['This site (GitHub Pages)', 'baseline', 'read', 'index.html'],
+  ['jsDelivr CDN', 'docs page libraries', 'read', 'https://cdn.jsdelivr.net/npm/marked@12/package.json'],
+  ['cdnjs (Cloudflare CDN)', 'code highlighting', 'read', 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js'],
+  ['Supabase (old backend)', 'database', 'read', 'https://jzjsjlracxjjsegvxhms.supabase.co/rest/v1/'],
+  ['Neon Function (current backend)', 'database + files', 'read', 'https://br-gentle-star-biugyzti-reviews.compute.c-5.ap-southeast-1.aws.neon.tech/'],
+  ['GitHub API', 'GitHub issues', 'read', 'https://api.github.com/zen'],
+  ['Google Firestore', 'Firebase database', 'read', 'https://firestore.googleapis.com/v1/projects/demo-x/databases/(default)/documents/x/y'],
+  ['Google Sheets API', 'spreadsheet', 'read', 'https://sheets.googleapis.com/v4/spreadsheets/x'],
+  ['Google Apps Script', 'save to Google Sheet', 'probe', 'https://script.google.com/macros/s/x/exec'],
+  ['Google Forms', 'Google Form responses', 'probe', 'https://docs.google.com/forms/u/0/'],
+  ['Formspree', 'form-to-email service', 'read', 'https://formspree.io/f/xxxx'],
+  ['Airtable', 'spreadsheet database', 'read', 'https://api.airtable.com/v0/appx/x'],
+  ['Microsoft Graph', 'SharePoint / Excel / Outlook', 'read', 'https://graph.microsoft.com/v1.0/'],
+  ['Power Automate (Azure Logic Apps)', 'Microsoft flow to SharePoint/Excel', 'probe', 'https://prod-00.westus.logic.azure.com/'],
+  ['Cloudflare Workers', 'small proxy/API', 'probe', 'https://workers.dev/'],
+  ['Vercel', 'small API', 'probe', 'https://vercel.app/'],
+  ['Netlify', 'small API / forms', 'probe', 'https://netlify.app/'],
+  ['httpbin.org', 'generic internet check', 'read', 'https://httpbin.org/get']
+];
+
+function timeout(ms) { return new Promise(function (_, rej) { setTimeout(function () { rej(new Error('timed out after ' + ms / 1000 + 's')); }, ms); }); }
+
+async function run(t) {
+  var start = Date.now();
+  try {
+    var init = t[2] === 'read' ? { method: 'GET', cache: 'no-store' } : { mode: 'no-cors', cache: 'no-store' };
+    var res = await Promise.race([fetch(t[3], init), timeout(10000)]);
+    var ms = Date.now() - start;
+    if (t[2] === 'read') return { cls: 'ok', label: 'WORKS', info: 'HTTP ' + res.status + ', ' + ms + ' ms' };
+    return { cls: 'maybe', label: 'MAYBE', info: 'network let it through (' + ms + ' ms) - could still be a firewall page' };
+  } catch (e) {
+    return { cls: 'bad', label: 'BLOCKED', info: (e && e.message ? e.message : String(e)) + ' (' + (Date.now() - start) + ' ms)' };
+  }
+}
+
+document.getElementById('ua').textContent = 'Browser: ' + navigator.userAgent;
+var rows = document.getElementById('rows');
+var results = TESTS.map(function (t) {
+  var tr = document.createElement('tr');
+  tr.innerHTML = '<td></td><td></td><td>…</td><td></td>';
+  tr.children[0].textContent = t[0]; tr.children[1].textContent = t[1];
+  rows.appendChild(tr);
+  return run(t).then(function (r) {
+    tr.children[2].className = r.cls; tr.children[2].textContent = r.label; tr.children[3].textContent = r.info;
+    return t[0] + ': ' + r.label + ' - ' + r.info;
+  });
+});
+Promise.all(results).then(function (lines) {
+  document.getElementById('out').textContent = 'Browser: ' + navigator.userAgent + '\n' + new Date().toISOString() + '\n\n' + lines.join('\n');
+});
+document.getElementById('copy').onclick = function () {
+  var text = document.getElementById('out').textContent;
+  (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject())
+    .then(function () { document.getElementById('copied').textContent = 'Copied.'; })
+    .catch(function () { document.getElementById('copied').textContent = 'Copy blocked here - take a screenshot instead.'; });
+};
+</script>
+</body>
+</html>
